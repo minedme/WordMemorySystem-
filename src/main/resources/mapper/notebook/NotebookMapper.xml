@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  生词本 Mapper
+  uk_user_word(user_id, word_id) 保证一个词只收藏一次；
+  列表排序用 gmt_create DESC, id DESC —— 同一毫秒加入的多条靠 id 兜底，翻页不会抖动。
+-->
+<mapper namespace="com.ljw.mapper.NotebookMapper">
+
+    <resultMap id="ItemMap" type="com.ljw.vo.NotebookItemVO">
+        <id column="word_id" property="wordId"/>
+        <result column="spelling" property="spelling"/>
+        <result column="phonetic_uk" property="phoneticUk"/>
+        <result column="phonetic_us" property="phoneticUs"/>
+        <result column="definition" property="definition"/>
+        <result column="source" property="source"/>
+        <result column="gmt_create" property="addedAt"/>
+    </resultMap>
+
+    <!-- INSERT IGNORE：重复收藏静默成功，不抛 DuplicateKeyException -->
+    <insert id="insertIgnore">
+        INSERT IGNORE INTO notebook (user_id, word_id, source)
+        VALUES (#{userId}, #{wordId}, #{source})
+    </insert>
+
+    <delete id="deleteByUserAndWord">
+        DELETE FROM notebook
+        WHERE user_id = #{userId} AND word_id = #{wordId}
+    </delete>
+
+    <select id="countByUserAndWord" resultType="int">
+        SELECT COUNT(*)
+        FROM notebook
+        WHERE user_id = #{userId} AND word_id = #{wordId}
+    </select>
+
+    <select id="selectPage" resultMap="ItemMap">
+        SELECT n.word_id,
+               w.spelling,
+               w.phonetic_uk,
+               w.phonetic_us,
+               w.definition,
+               n.source,
+               n.gmt_create
+        FROM notebook n
+        INNER JOIN word w ON w.id = n.word_id AND w.is_deleted = 0
+        WHERE n.user_id = #{userId}
+        <if test="keyword != null and keyword != ''">
+            AND (w.spelling LIKE CONCAT('%', #{keyword}, '%')
+                 OR w.definition LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="source != null and source != ''">
+            AND n.source = #{source}
+        </if>
+        ORDER BY n.gmt_create DESC, n.id DESC
+    </select>
+
+</mapper>

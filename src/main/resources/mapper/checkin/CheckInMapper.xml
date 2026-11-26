@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  打卡 Mapper
+  uk_user_date(user_id, check_date) 是幂等的唯一依据；
+  日统计用 INSERT ... SELECT ... ON DUPLICATE KEY UPDATE 一条语句完成
+  "按流水聚合 + 幂等写入"，没有先查后写的窗口。
+-->
+<mapper namespace="com.ljw.mapper.CheckInMapper">
+
+    <resultMap id="CalendarMap" type="com.ljw.vo.CheckInCalendarVO">
+        <result column="check_date" property="date"/>
+        <result column="new_count" property="newCount"/>
+        <result column="review_count" property="reviewCount"/>
+        <result column="duration_seconds" property="durationSeconds"/>
+    </resultMap>
+
+    <select id="countByUserAndDate" resultType="int">
+        SELECT COUNT(*)
+        FROM check_in
+        WHERE user_id = #{userId} AND check_date = #{date}
+    </select>
+
+    <!--
+      一条语句完成聚合 + 写入：
+      聚合子查询来自 study_record（按 gmt_create 的 [date, date+1) 区间走 idx_user_time），
+      命中唯一键就覆盖统计值。用 VALUES() 而不是行别名，是因为 MySQL 的行别名语法
+      只支持 INSERT ... VALUES，不支持 INSERT ... SELECT。
+    -->
+    <insert id="upsertTodayStats">
+        INSERT INTO check_in (user_id, check_date, new_count, review_count, duration_seconds)
+        SELECT #{userId},
+               #{date},
+               COALESCE(SUM(CASE WHEN action = 'NEW' THEN 1 ELSE 0 END), 0),
+               <!-- 随机加练（RANDOM）并入复习量：它对用户同样是一次"巩固"，
+                    单列的话打卡与趋势里会凭空少掉这部分学习量 -->
+               COALESCE(SUM(CASE WHEN action IN ('REVIEW', 'RANDOM') THEN 1 ELSE 0 END), 0),
+               COALESCE(SUM(CASE WHEN duration_ms &gt; 0 THEN duration_ms ELSE 0 END), 0) DIV 1000
+        FROM study_record
+        WHERE user_id = #{userId}
+          AND gmt_create &gt;= #{date}
+          AND gmt_create &lt; DATE_ADD(#{date}, INTERVAL 1 DAY)
+        ON DUPLICATE KEY UPDATE
+            new_count        = VALUES(new_count),
+            review_count     = VALUES(review_count),
+            duration_seconds = VALUES(duration_seconds)
+    </insert>
+
+    <select id="selectByMonth" resultMap="CalendarMap">
+        SELECT DATE_FORMAT(check_date, '%Y-%m-%d') AS check_date,
+               new_count,
+               review_count,
+               duration_seconds
+        FROM check_in
+        WHERE user_id = #{userId}
+          AND check_date &gt;= #{from}
+          AND check_date &lt; #{to}
+        ORDER BY check_date
+    </select>
+
+    <select id="selectRecentDates" resultType="java.time.LocalDate">
+        SELECT check_date
+        FROM check_in
+        WHERE user_id = #{userId}
+        ORDER BY check_date DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countByUser" resultType="int">
+        SELECT COUNT(*)
+        FROM check_in
+        WHERE user_id = #{userId}
+    </select>
+
+    <select id="countByUserBetween" resultType="int">
+        SELECT COUNT(*)
+        FROM check_in
+        WHERE user_id = #{userId}
+          AND check_date &gt;= #{from}
+          AND check_date &lt; #{to}
+    </select>
+
+</mapper>

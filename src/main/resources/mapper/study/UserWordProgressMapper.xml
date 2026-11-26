@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  用户单词进度 Mapper
+  (user_id, word_id) 上有 uk_user_word，所有写入走 UPSERT，禁止先查后插。
+  到期查询走 idx_user_next(user_id, next_review_at)，不要用 DATE() 包裹列。
+-->
+<mapper namespace="com.ljw.mapper.UserWordProgressMapper">
+
+    <resultMap id="BaseResultMap" type="com.ljw.entity.UserWordProgress">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="word_id" property="wordId"/>
+        <result column="book_id" property="bookId"/>
+        <result column="ease_factor" property="easeFactor"/>
+        <result column="interval_days" property="intervalDays"/>
+        <result column="repetitions" property="repetitions"/>
+        <result column="lapses" property="lapses"/>
+        <result column="status" property="status"/>
+        <result column="next_review_at" property="nextReviewAt"/>
+        <result column="last_review_at" property="lastReviewAt"/>
+        <result column="correct_count" property="correctCount"/>
+        <result column="wrong_count" property="wrongCount"/>
+        <result column="gmt_create" property="gmtCreate"/>
+        <result column="gmt_modified" property="gmtModified"/>
+    </resultMap>
+
+    <sql id="BaseColumns">
+        id, user_id, word_id, book_id, ease_factor, interval_days, repetitions, lapses,
+        status, next_review_at, last_review_at, correct_count, wrong_count,
+        gmt_create, gmt_modified
+    </sql>
+
+    <select id="selectByUserAndWord" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM user_word_progress
+        WHERE user_id = #{userId} AND word_id = #{wordId}
+    </select>
+
+    <select id="selectByUserAndWordIds" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM user_word_progress
+        WHERE user_id = #{userId} AND word_id IN
+        <foreach collection="wordIds" item="wordId" open="(" separator="," close=")">
+            #{wordId}
+        </foreach>
+    </select>
+
+    <!-- 行别名 AS new 是 MySQL 8.0.19+ 写法；命中唯一键即覆盖复习参数 -->
+    <insert id="upsert">
+        INSERT INTO user_word_progress
+            (user_id, word_id, book_id, ease_factor, interval_days, repetitions, lapses,
+             status, next_review_at, last_review_at, correct_count, wrong_count)
+        VALUES (#{userId}, #{wordId}, #{bookId}, #{easeFactor}, #{intervalDays}, #{repetitions},
+                #{lapses}, #{status}, #{nextReviewAt}, #{lastReviewAt}, #{correctCount}, #{wrongCount})
+        AS new
+        ON DUPLICATE KEY UPDATE
+            book_id        = new.book_id,
+            ease_factor    = new.ease_factor,
+            interval_days  = new.interval_days,
+            repetitions    = new.repetitions,
+            lapses         = new.lapses,
+            status         = new.status,
+            next_review_at = new.next_review_at,
+            last_review_at = new.last_review_at,
+            correct_count  = new.correct_count,
+            wrong_count    = new.wrong_count
+    </insert>
+
+    <select id="selectDueWordIds" resultType="long">
+        SELECT word_id
+        FROM user_word_progress
+        WHERE user_id = #{userId}
+          AND next_review_at &lt;= #{deadline}
+          AND status != 'NEW'
+        ORDER BY next_review_at ASC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectDueWithin" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM user_word_progress
+        WHERE user_id = #{userId}
+          AND next_review_at &lt;= #{deadline}
+          AND status != 'NEW'
+        ORDER BY next_review_at ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 只在该用户已学的子集上随机；limit 由服务端限制在 50 以内 -->
+    <select id="selectQuizCandidateWordIds" resultType="long">
+        SELECT p.word_id
+        FROM user_word_progress p
+                 INNER JOIN word_book_item i ON i.word_id = p.word_id AND i.book_id = #{bookId}
+                 INNER JOIN word w ON w.id = p.word_id AND w.is_deleted = 0
+        WHERE p.user_id = #{userId}
+          AND p.status != 'NEW'
+        ORDER BY RAND()
+        LIMIT #{limit}
+    </select>
+
+    <select id="countLearnedInBook" resultType="int">
+        SELECT COUNT(*)
+        FROM user_word_progress p
+                 INNER JOIN word_book_item i ON i.word_id = p.word_id AND i.book_id = #{bookId}
+        WHERE p.user_id = #{userId}
+          AND p.status != 'NEW'
+    </select>
+
+    <!-- 已到期计数：走 idx_user_next(user_id, next_review_at)，不包裹函数 -->
+    <select id="countDue" resultType="int">
+        SELECT COUNT(*)
+        FROM user_word_progress
+        WHERE user_id = #{userId}
+          AND next_review_at &lt;= #{deadline}
+          AND status != 'NEW'
+    </select>
+
+    <!--
+      按天分布：范围条件先走索引裁剪，DATE_FORMAT 只作用于裁出来的行。
+      别名避开 date / count 这两个容易和类型名、函数名混淆的词，用显式 resultMap 映射。
+    -->
+    <resultMap id="DueBucketMap" type="com.ljw.vo.ReviewDueBucketVO">
+        <result column="due_date" property="dueDate"/>
+        <result column="cnt" property="count"/>
+    </resultMap>
+
+    <select id="countDueByDay" resultMap="DueBucketMap">
+        SELECT DATE_FORMAT(next_review_at, '%Y-%m-%d') AS due_date,
+               COUNT(*) AS cnt
+        FROM user_word_progress
+        WHERE user_id = #{userId}
+          AND status != 'NEW'
+          AND next_review_at &gt;= #{from}
+          AND next_review_at &lt; #{to}
+        GROUP BY due_date
+        ORDER BY due_date
+    </select>
+
+</mapper>

@@ -1,0 +1,170 @@
+# ============================================================
+# 公共配置：所有环境共享，不放任何环境专属的连接串与密钥
+# 敏感项一律走环境变量，默认值仅供本地开发
+# ============================================================
+spring:
+  application:
+    name: Word-Memory-System
+  profiles:
+    active: dev
+
+  # ---------- 数据源：MySQL 8.0 ----------
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:word_memory}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&zeroDateTimeBehavior=convertToNull
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:}
+    hikari:
+      pool-name: WordMemoryHikariPool
+      minimum-idle: 5
+      maximum-pool-size: 20
+      connection-timeout: 10000
+      idle-timeout: 600000
+      # 必须小于 MySQL wait_timeout(默认 28800s)，否则会拿到已被服务端关闭的连接
+      max-lifetime: 1800000
+      connection-test-query: SELECT 1
+
+  # ---------- 缓存：Redis 8.8 ----------
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: 0
+      # 超时必须短：Redis 抖动时宁可降级走 MySQL，也不能拖死请求线程
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 3000ms
+
+  # ---------- Servlet（Boot 4 起 encoding 从 server.servlet.* 迁到 spring.servlet.*） ----------
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+      enabled: true
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+  # ---------- JSON：Jackson 3（注解仍在 com.fasterxml.jackson.annotation） ----------
+  # 注意：Jackson 3 已把 WRITE_DATES_AS_TIMESTAMPS 等开关移出 SerializationFeature，
+  # 旧配置项 spring.jackson.serialization.* 会导致启动失败，此处不再配置；
+  # 需要精细控制时序格式时，在 JacksonConfig 中通过 JsonMapperBuilderCustomizer 处理。
+  jackson:
+    date-format: yyyy-MM-dd'T'HH:mm:ss
+    time-zone: Asia/Shanghai
+    default-property-inclusion: non_null
+
+  # 优雅停机宽限期：收到 SIGTERM 后先停止接新请求，再给在途请求 / 线程池任务留 30s。
+  # Boot 4 的默认值就是 30s，这里显式写出来是为了让"最多等多久"对运维可见，
+  # 也避免将来升级改了默认值时行为悄悄变化。
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+
+# ============================================================
+# 服务端
+# ============================================================
+server:
+  port: ${SERVER_PORT:8080}
+  servlet:
+    context-path: /
+  # 优雅停机：等待在途请求与线程池任务处理完。
+  # Boot 4 已把 graceful 设为默认值，显式声明同样是为了"配置即文档"。
+  # 注意：Windows 没有 SIGTERM 语义，强制结束进程不会走这段逻辑，此功能只在 Linux/容器里生效。
+  shutdown: graceful
+
+# ============================================================
+# 健康检查（M10）：只暴露 health，details 一律不对外
+# ============================================================
+management:
+  endpoints:
+    web:
+      exposure:
+        # 只开 health，不开放 env/beans/heapdump 这类能读到配置与内存的端点
+        include: health
+  endpoint:
+    health:
+      # 公开接口不返回组件明细：DB 地址、Redis 版本这类信息没必要给到匿名调用方
+      show-details: never
+      probes:
+        # /actuator/health/liveness 与 /readiness 供容器编排探活
+        enabled: true
+
+# ============================================================
+# MyBatis
+# ============================================================
+mybatis:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.ljw.entity
+  configuration:
+    map-underscore-to-camel-case: true
+    # 秒。慢 SQL 不允许无限等待，避免拖死连接池
+    default-statement-timeout: 30
+    cache-enabled: false
+    use-generated-keys: true
+
+# ============================================================
+# PageHelper（4.1.1 起 kebab-case 配置才会正确绑定，低版本在 Boot 4 下静默失效）
+# ============================================================
+pagehelper:
+  helper-dialect: mysql
+  reasonable: true
+  support-methods-arguments: true
+  params: count=countSql
+
+# ============================================================
+# 业务配置（与 config 包下的 @ConfigurationProperties 一一对应）
+# ============================================================
+app:
+  jwt:
+    # 生产必须通过 JWT_SECRET 注入，且 Base64 解码后 >= 32 字节
+    secret: ${JWT_SECRET:}
+    expire-seconds: 604800
+    header: Authorization
+    prefix: "Bearer "
+  security:
+    # 格式 METHOD:/path/**，由 SecurityConfig 读取；未命中任何一条即需登录
+    # 注意：/api/words 仅 ADMIN 可用（释义模糊匹配是全表扫描），故不放进白名单
+    permit-urls:
+      - "POST:/api/users"
+      - "POST:/api/auth/tokens"
+      - "GET:/api/word-books"
+      - "GET:/api/word-books/**"
+      - "GET:/actuator/health"
+      # 探针子路径（liveness / readiness）必须一起放行，否则 k8s 探活拿到 401 会误判实例不健康
+      - "GET:/actuator/health/**"
+    # 允许跨域的前端源：本地 Vite；生产同源部署时可留空
+    allowed-origins:
+      - "http://localhost:5173"
+      - "http://127.0.0.1:5173"
+  login:
+    fail-threshold: 5
+    lock-minutes: 10
+  study:
+    session-ttl-hours: 2
+    new-limit-min: 5
+    new-limit-max: 100
+    review-limit-min: 10
+    review-limit-max: 500
+  import:
+    batch-size: 500
+    progress-ttl-hours: 24
+    max-file-mb: 20
+  page:
+    default-size: 10
+    max-size: 100
+
+# ============================================================
+# 日志
+# ============================================================
+logging:
+  level:
+    root: info
+    com.ljw: info
+  # 输出格式、滚动策略、异步 appender 全部在 logback-spring.xml 里，
+  # 这里不再写 logging.pattern.*——自定义 logback 配置下它不会生效，留着只会误导。

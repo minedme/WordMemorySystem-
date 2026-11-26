@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  词书表 Mapper
+  布尔列 is_public / is_deleted 与实体属性 isPublic / isDeleted 一一对应，靠
+  map-underscore-to-camel-case 即可映射；仍保留完整 resultMap 以显式钉死"列 ↔ 属性"。
+-->
+<mapper namespace="com.ljw.mapper.WordBookMapper">
+
+    <resultMap id="BaseResultMap" type="com.ljw.entity.WordBook">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="category" property="category"/>
+        <result column="description" property="description"/>
+        <result column="cover" property="cover"/>
+        <result column="word_count" property="wordCount"/>
+        <result column="is_public" property="isPublic"/>
+        <result column="is_deleted" property="isDeleted"/>
+        <result column="created_by" property="createdBy"/>
+        <result column="gmt_create" property="gmtCreate"/>
+        <result column="gmt_modified" property="gmtModified"/>
+    </resultMap>
+
+    <sql id="BaseColumns">
+        id, name, category, description, cover, word_count, is_public, is_deleted,
+        created_by, gmt_create, gmt_modified
+    </sql>
+
+    <select id="selectById" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM word_book
+        WHERE id = #{id} AND is_deleted = 0
+    </select>
+
+    <!-- 加行锁：并发改关联时把同一词书的写操作串行化，并强制后续普通读看到最新已提交数据 -->
+    <select id="lockById" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM word_book
+        WHERE id = #{id} AND is_deleted = 0
+        FOR UPDATE
+    </select>
+
+    <select id="selectByName" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM word_book
+        WHERE name = #{name} AND is_deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectList" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM word_book
+        <where>
+            is_deleted = 0
+            <if test="publicOnly">
+                AND is_public = 1
+            </if>
+            <if test="category != null and category != ''">
+                AND category = #{category}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (name LIKE CONCAT('%', #{keyword}, '%') OR description LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+        </where>
+        ORDER BY gmt_create DESC, id DESC
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO word_book (name, category, description, cover, word_count, is_public, created_by)
+        VALUES (#{name}, #{category}, #{description}, #{cover}, #{wordCount}, #{isPublic}, #{createdBy})
+    </insert>
+
+    <!-- 全量更新：PUT 语义，前端未传的字段由 DTO 校验兜住，不做部分更新 -->
+    <update id="update">
+        UPDATE word_book
+        SET name        = #{name},
+            category    = #{category},
+            description = #{description},
+            cover       = #{cover},
+            is_public   = #{isPublic}
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <update id="deleteById">
+        UPDATE word_book
+        SET is_deleted = 1
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <!--
+      一条 UPDATE 完成重算：子查询是当前读，不受 RR 快照影响，也不会出现
+      "先查后写"两步之间的丢失更新（两个并发请求各自算出旧值再互相覆盖）。
+    -->
+    <update id="updateWordCount">
+        UPDATE word_book
+        SET word_count = (SELECT COUNT(*) FROM word_book_item i WHERE i.book_id = word_book.id)
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <select id="countAll" resultType="long">
+        SELECT COUNT(*) FROM word_book WHERE is_deleted = 0
+    </select>
+
+</mapper>

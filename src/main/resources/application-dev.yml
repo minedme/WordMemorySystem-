@@ -1,0 +1,38 @@
+# ============================================================
+# 开发环境：本地连接与调试开关，覆盖 application.yml 中的同名项
+#
+# 【禁止】把任何真实口令/密钥写进本文件——本文件会进仓库。
+# 本地口令统一放在 application-dev-local.yml（已被 .gitignore 忽略），
+# 由下方的 spring.config.import 在启动时加载并覆盖同名项。
+# ============================================================
+spring:
+  config:
+    import: optional:file:./application-dev-local.yml
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3306/word_memory?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&zeroDateTimeBehavior=convertToNull
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+
+mybatis:
+  configuration:
+    # 开发期打印完整 SQL 与参数，生产必须关闭（避免刷爆日志）
+    # 用 Slf4jImpl 而不是 StdOutImpl：后者直接写标准输出，绕开 logback，
+    # 既不进 app.log 也没有时间戳/线程名，和异步文件日志拼不到一起。
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+
+app:
+  jwt:
+    # 开发密钥同样从环境变量注入；生产由 JWT_SECRET 覆盖
+    secret: ${JWT_SECRET:}
+
+logging:
+  level:
+    com.ljw: debug
+    # 排查 SQL 参数绑定用，不需要时改回 info
+    com.ljw.mapper: debug

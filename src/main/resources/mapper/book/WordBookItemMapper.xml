@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  词书-单词关联表 Mapper
+  该表无 is_deleted：关联不是业务实体，删除即物理删除，避免"删了还占着唯一键导致加不回来"。
+-->
+<mapper namespace="com.ljw.mapper.WordBookItemMapper">
+
+    <select id="selectWordIdsByBook" resultType="long">
+        SELECT word_id
+        FROM word_book_item
+        WHERE book_id = #{bookId}
+    </select>
+
+    <select id="selectMaxSortNo" resultType="int">
+        SELECT COALESCE(MAX(sort_no), 0)
+        FROM word_book_item
+        WHERE book_id = #{bookId}
+    </select>
+
+    <!-- 并发下可能撞 uk_book_word：命中唯一键时做无操作更新，既不报错也不改 sort_no -->
+    <insert id="batchInsert">
+        INSERT INTO word_book_item (book_id, word_id, sort_no)
+        VALUES
+        <foreach collection="items" item="item" separator=",">
+            (#{item.bookId}, #{item.wordId}, #{item.sortNo})
+        </foreach>
+        AS new
+        ON DUPLICATE KEY UPDATE word_id = word_book_item.word_id
+    </insert>
+
+    <delete id="deleteByBookAndWord">
+        DELETE
+        FROM word_book_item
+        WHERE book_id = #{bookId}
+          AND word_id = #{wordId}
+    </delete>
+
+    <delete id="deleteByBookId">
+        DELETE
+        FROM word_book_item
+        WHERE book_id = #{bookId}
+    </delete>
+
+    <select id="countByBook" resultType="int">
+        SELECT COUNT(*)
+        FROM word_book_item
+        WHERE book_id = #{bookId}
+    </select>
+
+    <!-- 取新词：没进度行 = 没学过；按书内顺序取够即停 -->
+    <select id="selectUnlearnedWordIds" resultType="long">
+        SELECT i.word_id
+        FROM word_book_item i
+                 INNER JOIN word w ON w.id = i.word_id AND w.is_deleted = 0
+                 LEFT JOIN user_word_progress p
+                           ON p.user_id = #{userId} AND p.word_id = i.word_id
+        WHERE i.book_id = #{bookId}
+          AND p.id IS NULL
+        ORDER BY i.sort_no ASC, i.id ASC
+        LIMIT #{limit}
+    </select>
+
+    <!--
+      随机学习取词：不排除已学过的词（"随机加练"就是要混着来）。
+      词书万级以内 ORDER BY RAND() 足够；LIMIT 由上层收口，不会一次抽全表。
+    -->
+    <select id="selectRandomWordIds" resultType="long">
+        SELECT i.word_id
+        FROM word_book_item i
+                 INNER JOIN word w ON w.id = i.word_id AND w.is_deleted = 0
+        WHERE i.book_id = #{bookId}
+        ORDER BY RAND()
+        LIMIT #{limit}
+    </select>
+
+</mapper>

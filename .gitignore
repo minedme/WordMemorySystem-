@@ -1,0 +1,58 @@
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+### 运行期产物 ###
+logs/
+*.log
+*.log.gz
+
+### 本地工作区数据（记忆、临时产物，不入库） ###
+.workbuddy/
+
+### 本地私密配置（口令、密钥一律不进仓库） ###
+application-dev-local.yml
+**/application-*-local.yml
+.env
+.env.*
+!.env.example
+
+### 前端依赖与构建产物 ###
+frontend/node_modules/
+frontend/dist/
+frontend/shots/
+
+### 测试用例与测试脚本（按要求不入库） ###
+src/test/
+scripts/
+frontend/scripts/

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  学习计划 Mapper
+  表上无 is_deleted：结束 = status 置 FINISHED，历史记录保留。
+  所有按 ID 的写操作都带 user_id 条件，防水平越权。
+-->
+<mapper namespace="com.ljw.mapper.StudyPlanMapper">
+
+    <resultMap id="BaseResultMap" type="com.ljw.entity.StudyPlan">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="book_id" property="bookId"/>
+        <result column="daily_new_limit" property="dailyNewLimit"/>
+        <result column="daily_review_limit" property="dailyReviewLimit"/>
+        <result column="status" property="status"/>
+        <result column="start_date" property="startDate"/>
+        <result column="gmt_create" property="gmtCreate"/>
+        <result column="gmt_modified" property="gmtModified"/>
+    </resultMap>
+
+    <sql id="BaseColumns">
+        id, user_id, book_id, daily_new_limit, daily_review_limit, status, start_date,
+        gmt_create, gmt_modified
+    </sql>
+
+    <select id="selectById" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM user_study_plan
+        WHERE id = #{id}
+    </select>
+
+    <select id="selectActiveByUser" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM user_study_plan
+        WHERE user_id = #{userId} AND status = 'ACTIVE'
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO user_study_plan (user_id, book_id, daily_new_limit, daily_review_limit,
+                                     status, start_date)
+        VALUES (#{userId}, #{bookId}, #{dailyNewLimit}, #{dailyReviewLimit}, #{status}, #{startDate})
+    </insert>
+
+    <update id="updateLimits">
+        UPDATE user_study_plan
+        SET daily_new_limit    = #{dailyNewLimit},
+            daily_review_limit = #{dailyReviewLimit}
+        WHERE id = #{id}
+          AND user_id = #{userId}
+          AND status = 'ACTIVE'
+    </update>
+
+    <update id="finishActiveByUser">
+        UPDATE user_study_plan
+        SET status = 'FINISHED'
+        WHERE user_id = #{userId}
+          AND status = 'ACTIVE'
+    </update>
+
+    <update id="finishById">
+        UPDATE user_study_plan
+        SET status = 'FINISHED'
+        WHERE id = #{id}
+          AND user_id = #{userId}
+          AND status = 'ACTIVE'
+    </update>
+
+    <!--
+      进度聚合：以词书内单词为基准 LEFT JOIN 用户进度，
+      未学的词也有进度行（status=NEW），所以"已学"必须排除 NEW。
+      COALESCE 兜住空词书时 SUM 返回 NULL 的情况。
+    -->
+    <select id="selectProgress" resultType="com.ljw.vo.PlanProgressVO">
+        SELECT COUNT(*)                                                              AS total,
+               COALESCE(SUM(CASE WHEN p.status IN ('LEARNING', 'REVIEW', 'MASTERED')
+                                 THEN 1 ELSE 0 END), 0)                              AS learned,
+               COALESCE(SUM(CASE WHEN p.status = 'MASTERED' THEN 1 ELSE 0 END), 0)   AS mastered
+        FROM word_book_item i
+                 LEFT JOIN user_word_progress p
+                           ON p.word_id = i.word_id AND p.user_id = #{userId}
+        WHERE i.book_id = #{bookId}
+    </select>
+
+</mapper>

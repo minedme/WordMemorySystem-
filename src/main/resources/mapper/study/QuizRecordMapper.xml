@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 测试流水 Mapper：只增不改，不影响 user_word_progress -->
+<mapper namespace="com.ljw.mapper.QuizRecordMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO quiz_record (user_id, word_id, session_id, quiz_type, user_answer, is_correct)
+        VALUES (#{userId}, #{wordId}, #{sessionId}, #{quizType}, #{userAnswer}, #{isCorrect})
+    </insert>
+
+    <insert id="batchInsert">
+        INSERT INTO quiz_record (user_id, word_id, session_id, quiz_type, user_answer, is_correct)
+        VALUES
+        <foreach collection="records" item="r" separator=",">
+            (#{r.userId}, #{r.wordId}, #{r.sessionId}, #{r.quizType}, #{r.userAnswer}, #{r.isCorrect})
+        </foreach>
+    </insert>
+
+</mapper>

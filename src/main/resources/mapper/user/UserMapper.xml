@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  用户表 Mapper
+  布尔列 is_deleted 与实体属性 isDeleted 一一对应，靠 map-underscore-to-camel-case 即可映射；
+  这里仍保留完整 resultMap，是为了把"列 ↔ 属性"显式写死，避免以后加列时依赖隐式行为。
+-->
+<mapper namespace="com.ljw.mapper.UserMapper">
+
+    <resultMap id="BaseResultMap" type="com.ljw.entity.User">
+        <id column="id" property="id"/>
+        <result column="username" property="username"/>
+        <result column="password" property="password"/>
+        <result column="nickname" property="nickname"/>
+        <result column="avatar" property="avatar"/>
+        <result column="role" property="role"/>
+        <result column="status" property="status"/>
+        <result column="token_version" property="tokenVersion"/>
+        <result column="is_deleted" property="isDeleted"/>
+        <result column="gmt_create" property="gmtCreate"/>
+        <result column="gmt_modified" property="gmtModified"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id, username, password, nickname, avatar, role, status, token_version, is_deleted, gmt_create, gmt_modified
+    </sql>
+
+    <select id="selectById" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM sys_user
+        WHERE id = #{id}
+        AND is_deleted = 0
+    </select>
+
+    <!-- 加行锁：学习计划创建时把同一用户的并发请求串行化，避免出现两个 ACTIVE 计划 -->
+    <select id="lockById" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM sys_user
+        WHERE id = #{id}
+        AND is_deleted = 0
+        FOR UPDATE
+    </select>
+
+    <select id="selectByUsername" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM sys_user
+        WHERE username = #{username}
+        AND is_deleted = 0
+    </select>
+
+    <!-- 自增主键回填到实体 id；token_version / is_deleted / 时间字段由数据库默认值处理 -->
+    <insert id="insert" parameterType="com.ljw.entity.User"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO sys_user (username, password, nickname, avatar, role, status)
+        VALUES (#{username}, #{password}, #{nickname}, #{avatar}, #{role}, #{status})
+    </insert>
+
+    <update id="updateProfile">
+        UPDATE sys_user
+        SET nickname = #{nickname},
+            avatar   = #{avatar}
+        WHERE id = #{id}
+          AND is_deleted = 0
+    </update>
+
+    <update id="updatePassword">
+        UPDATE sys_user
+        SET password = #{password}
+        WHERE id = #{id}
+          AND is_deleted = 0
+    </update>
+
+    <!-- token_version + 1：禁用用户、改密后使该用户全部历史令牌立即失效 -->
+    <update id="increaseTokenVersion">
+        UPDATE sys_user
+        SET token_version = token_version + 1
+        WHERE id = #{id}
+          AND is_deleted = 0
+    </update>
+
+    <select id="selectByIds" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM sys_user
+        WHERE is_deleted = 0
+        AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <!--
+      后台用户列表：不查 password（列表不需要，少一个泄漏面）。
+      关键字同时匹配 username 与 nickname，带前导 % 用不上索引，
+      但后台是低频操作、且已按 is_deleted 过滤，量级可控。
+    -->
+    <select id="selectPage" resultMap="BaseResultMap">
+        SELECT id, username, nickname, avatar, role, status, gmt_create, gmt_modified
+        FROM sys_user
+        WHERE is_deleted = 0
+        <if test="keyword != null and keyword != ''">
+            AND (username LIKE CONCAT('%', #{keyword}, '%')
+                 OR nickname LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+        <if test="role != null and role != ''">
+            AND role = #{role}
+        </if>
+        <if test="status != null">
+            AND status = #{status}
+        </if>
+        ORDER BY id DESC
+    </select>
+
+</mapper>

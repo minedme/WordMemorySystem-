@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  单词表 Mapper
+  spelling 上的 uk_spelling 唯一索引是导入 UPSERT 的去重键；批量语句单批 ≤ 500，
+  超过会撑大 SQL 包体并放大锁范围（调用方负责分批）。
+-->
+<mapper namespace="com.ljw.mapper.WordMapper">
+
+    <resultMap id="BaseResultMap" type="com.ljw.entity.Word">
+        <id column="id" property="id"/>
+        <result column="spelling" property="spelling"/>
+        <result column="phonetic_uk" property="phoneticUk"/>
+        <result column="phonetic_us" property="phoneticUs"/>
+        <result column="definition" property="definition"/>
+        <result column="example_en" property="exampleEn"/>
+        <result column="example_cn" property="exampleCn"/>
+        <result column="is_deleted" property="isDeleted"/>
+        <result column="gmt_create" property="gmtCreate"/>
+        <result column="gmt_modified" property="gmtModified"/>
+    </resultMap>
+
+    <sql id="BaseColumns">
+        id, spelling, phonetic_uk, phonetic_us, definition, example_en, example_cn,
+        is_deleted, gmt_create, gmt_modified
+    </sql>
+
+    <select id="selectById" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM word
+        WHERE id = #{id} AND is_deleted = 0
+    </select>
+
+    <select id="selectByIds" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM word
+        WHERE is_deleted = 0 AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
+    <select id="selectBySpellings" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM word
+        WHERE spelling IN
+        <foreach collection="spellings" item="spelling" open="(" separator="," close=")">
+            #{spelling}
+        </foreach>
+    </select>
+
+    <select id="selectPage" resultMap="BaseResultMap">
+        SELECT
+        <include refid="BaseColumns"/>
+        FROM word
+        <where>
+            is_deleted = 0
+            <if test="keyword != null and keyword != ''">
+                AND (spelling LIKE CONCAT(#{keyword}, '%') OR definition LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+        </where>
+        ORDER BY spelling ASC, id ASC
+    </select>
+
+    <!-- 联表投影：只有这里需要 sort_no，直接映射到 WordVO，避免为单个字段建 DO -->
+    <select id="selectPageByBook" resultType="com.ljw.vo.WordVO">
+        SELECT w.id,
+               w.spelling,
+               w.phonetic_uk,
+               w.phonetic_us,
+               w.definition,
+               w.example_en,
+               w.example_cn,
+               i.sort_no
+        FROM word_book_item i
+                 INNER JOIN word w ON w.id = i.word_id
+        WHERE i.book_id = #{bookId}
+          AND w.is_deleted = 0
+        ORDER BY i.sort_no ASC, i.id ASC
+    </select>
+
+    <!--
+      批量 UPSERT：行别名 AS new 是 MySQL 8.0.19+ 的写法（VALUES() 已被标记废弃）。
+      命中唯一键时覆盖释义与例句，并把 is_deleted 复位为 0：导入同一份数据视为"恢复"该词。
+    -->
+    <insert id="batchUpsert">
+        INSERT INTO word (spelling, phonetic_uk, phonetic_us, definition, example_en, example_cn)
+        VALUES
+        <foreach collection="words" item="w" separator=",">
+            (#{w.spelling}, #{w.phoneticUk}, #{w.phoneticUs}, #{w.definition},
+             #{w.exampleEn}, #{w.exampleCn})
+        </foreach>
+        AS new
+        ON DUPLICATE KEY UPDATE
+            phonetic_uk  = new.phonetic_uk,
+            phonetic_us  = new.phonetic_us,
+            definition   = new.definition,
+            example_en   = new.example_en,
+            example_cn   = new.example_cn,
+            is_deleted   = 0,
+            gmt_modified = CURRENT_TIMESTAMP
+    </insert>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO word (spelling, phonetic_uk, phonetic_us, definition, example_en, example_cn)
+        VALUES (#{spelling}, #{phoneticUk}, #{phoneticUs}, #{definition}, #{exampleEn}, #{exampleCn})
+    </insert>
+
+    <select id="countAll" resultType="long">
+        SELECT COUNT(*) FROM word WHERE is_deleted = 0
+    </select>
+
+</mapper>

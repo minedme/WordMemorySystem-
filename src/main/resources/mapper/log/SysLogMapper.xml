@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  操作日志 Mapper
+  只增不改；查询按 gmt_create 倒序，id 兜底（同一秒内的多条稳定排序）。
+  索引：idx_user_time(user_id, gmt_create)、idx_action_time(action, gmt_create)。
+-->
+<mapper namespace="com.ljw.mapper.SysLogMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO sys_log (user_id, action, target, ip, detail)
+        VALUES (#{userId}, #{action}, #{target}, #{ip}, #{detail})
+    </insert>
+
+    <resultMap id="LogMap" type="com.ljw.vo.OperationLogVO">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="nickname" property="nickname"/>
+        <result column="action" property="action"/>
+        <result column="target" property="target"/>
+        <result column="ip" property="ip"/>
+        <result column="detail" property="detail"/>
+        <result column="gmt_create" property="gmtCreate"/>
+    </resultMap>
+
+    <select id="selectPage" resultMap="LogMap">
+        SELECT l.id,
+               l.user_id,
+               u.nickname,
+               l.action,
+               l.target,
+               l.ip,
+               l.detail,
+               l.gmt_create
+        FROM sys_log l
+        LEFT JOIN sys_user u ON u.id = l.user_id
+        <where>
+            <if test="action != null and action != ''">
+                AND l.action = #{action}
+            </if>
+            <if test="userId != null">
+                AND l.user_id = #{userId}
+            </if>
+            <if test="beginTime != null">
+                AND l.gmt_create &gt;= #{beginTime}
+            </if>
+            <if test="endTime != null">
+                AND l.gmt_create &lt; #{endTime}
+            </if>
+        </where>
+        ORDER BY l.gmt_create DESC, l.id DESC
+    </select>
+
+</mapper>

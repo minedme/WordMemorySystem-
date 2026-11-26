@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  学习流水 Mapper：只增不改
+  按天统计用 [date, date+1) 的区间条件，而不是 DATE(gmt_create) = ?，
+  后者会让 idx_user_time 失效（列上用了函数）。
+-->
+<mapper namespace="com.ljw.mapper.StudyRecordMapper">
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO study_record (user_id, word_id, session_id, action, quality, is_correct, duration_ms)
+        VALUES (#{userId}, #{wordId}, #{sessionId}, #{action}, #{quality}, #{isCorrect}, #{durationMs})
+    </insert>
+
+    <select id="countByUserAndActionOnDate" resultType="int">
+        SELECT COUNT(*)
+        FROM study_record
+        WHERE user_id = #{userId}
+          AND action = #{action}
+          AND gmt_create &gt;= #{date}
+          AND gmt_create &lt; DATE_ADD(#{date}, INTERVAL 1 DAY)
+    </select>
+
+</mapper>
