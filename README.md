@@ -97,3 +97,10 @@ npm run dev     # http://localhost:5173，/api 反向代理到 8080
 
 - 测试用例与联调脚本不在本仓库中：`src/test/`、`scripts/`、`frontend/scripts/` 均被 `.gitignore` 排除。
 - 初始化脚本只包含口令的 BCrypt 密文，初始口令请查阅部署文档，首次登录后必须修改。
+
+<img width="3200" height="1747" alt="image" src="https://github.com/user-attachments/assets/ba073162-61ab-40ff-b5ae-26dc5753a2e6" />
+<img width="3200" height="1743" alt="image" src="https://github.com/user-attachments/assets/8e2fbdc5-3796-4bb9-ad10-186d005ee182" />
+<img width="3200" height="1801" alt="image" src="https://github.com/user-attachments/assets/aed44e0f-6fe9-4e5c-9371-e98ac5196681" />
+<img width="3196" height="1757" alt="image" src="https://github.com/user-attachments/assets/c609dbbe-4cc9-4aa7-9e71-0fe519ae42b7" />
+<img width="3199" height="1764" alt="image" src="https://github.com/user-attachments/assets/c0bd72a6-f6c1-4ad8-a291-fb9f978592a7" />
+
